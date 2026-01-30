@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Dark Corridor - First Person Horror</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<style>
+  body { margin:0; overflow:hidden; background:#000; font-family:Arial,Helvetica,sans-serif; }
+  canvas { display:block; }
+  #ui {
+    position: absolute;
+    top: 10px; left: 10px;
+    color: #300;
+    font-size: 18px;
+    pointer-events: none;
+    text-shadow: 0 0 5px #000;
+  }
+  #crosshair {
+    position: absolute;
+    top: 50%; left: 50%;
+    width: 20px; height: 20px;
+    transform: translate(-50%,-50%);
+    pointer-events: none;
+    color: #600;
+    font-size: 30px;
+    opacity: 0.4;
+  }
+  #touchZone {
+    position: absolute;
+    bottom: 20px; left: 20px;
+    width: 140px; height: 140px;
+    border: 2px solid #333;
+    border-radius: 50%;
+    opacity: 0.3;
+    pointer-events: auto;
+    touch-action: none;
+  }
+  #touchKnob {
+    position: absolute;
+    width: 60px; height: 60px;
+    background: #444;
+    border-radius: 50%;
+    transform: translate(-50%,-50%);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<div id="ui"> flashlight battery: <span id="battery">100</span>% </div>
+<div id="crosshair">+</div>
+
+<!-- Touch controls (mobile) -->
+<div id="touchZone"><div id="touchKnob"></div></div>
+
+<canvas id="c"></canvas>
+
+<script>
+// ==================== CORE SETUP ====================
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H;
+
+// Resize handler
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ==================== PLAYER STATE ====================
+let player = {
+  x: 0,
+  y: 0,
+  angle: 0,          // radians
+  speed: 0.08,
+  rotSpeed: 0.04,
+  flashlight: 100,
+  batteryDrain: 0.015
+};
+
+let keys = {};
+let mouseDown = false;
+let prevMouseX = 0;
+
+// Touch
+let touchId = null;
+let touchStartX = 0, touchStartY = 0;
+const touchZone = document.getElementById('touchZone');
+const touchKnob = document.getElementById('touchKnob');
+
+// ==================== ENTITIES / HORROR ====================
+let entities = [
+  // The scary thing that slowly approaches...
+  { x: 8, y: -3, size: 1.8, active: false, timer: Math.random()*400 + 200 }
+];
+
+let gameOver = false;
+let scarePlayed = false;
+
+// ==================== INPUT ====================
+window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+window.addEventListener('keyup',   e => keys[e.key.toLowerCase()] = false);
+
+// Mouse look (desktop)
+canvas.addEventListener('mousedown', e => {
+  mouseDown = true;
+  prevMouseX = e.clientX;
+  canvas.requestPointerLock();
+});
+document.addEventListener('mousemove', e => {
+  if (document.pointerLockElement === canvas) {
+    player.angle += e.movementX * 0.002;
+  }
+});
+canvas.addEventListener('mouseup',   () => mouseDown = false);
+
+// Touch look + move
+touchZone.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (touchId === null) {
+    touchId = e.changedTouches[0].identifier;
+    touchStartX = e.changedTouches[0].clientX;
+    touchStartY = e.changedTouches[0].clientY;
+  }
+});
+touchZone.addEventListener('touchmove', e => {
+  e.preventDefault();
+  for (let touch of e.changedTouches) {
+    if (touch.identifier === touchId) {
+      let dx = (touch.clientX - touchStartX) / 70;
+      let dy = (touch.clientY - touchStartY) / 70;
+      dx = Math.max(-1, Math.min(1, dx));
+      dy = Math.max(-1, Math.min(1, dy));
+
+      // Move
+      let moveX = Math.cos(player.angle) * -dy * player.speed * 25;
+      let moveY = Math.sin(player.angle) * -dy * player.speed * 25;
+      player.x += moveX;
+      player.y += moveY;
+
+      // Strafe
+      let strafeX = Math.cos(player.angle + Math.PI/2) * dx * player.speed * 18;
+      let strafeY = Math.sin(player.angle + Math.PI/2) * dx * player.speed * 18;
+      player.x += strafeX;
+      player.y += strafeY;
+
+      // Visual knob
+      touchKnob.style.left = `${50 + dx*40}%`;
+      touchKnob.style.top  = `${50 + dy*40}%`;
+    }
+  }
+});
+touchZone.addEventListener('touchend', e => {
+  e.preventDefault();
+  for (let touch of e.changedTouches) {
+    if (touch.identifier === touchId) {
+      touchId = null;
+      touchKnob.style.left = '50%';
+      touchKnob.style.top  = '50%';
+    }
+  }
+});
+
+// ==================== GAME LOOP ====================
+function loop() {
+  // Movement (desktop)
+  if (keys['w'] || keys['arrowup']) {
+    player.x += Math.cos(player.angle) * player.speed;
+    player.y += Math.sin(player.angle) * player.speed;
+  }
+  if (keys['s'] || keys['arrowdown']) {
+    player.x -= Math.cos(player.angle) * player.speed;
+    player.y -= Math.sin(player.angle) * player.speed;
+  }
+  if (keys['a'] || keys['arrowleft']) {
+    player.x += Math.cos(player.angle - Math.PI/2) * player.speed * 0.7;
+    player.y += Math.sin(player.angle - Math.PI/2) * player.speed * 0.7;
+  }
+  if (keys['d'] || keys['arrowright']) {
+    player.x += Math.cos(player.angle + Math.PI/2) * player.speed *
